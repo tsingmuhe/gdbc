@@ -19,7 +19,7 @@ func TestRow_Scan(t *testing.T) {
 		Password *string `db:"password"`
 	}
 
-	password, err := db.QueryRow[User](context.Background(), "select id,username,password from im.users where id = $1", 1)
+	password, err := db.QueryRow[**User](context.Background(), "select id,username,password from im.users where id = $1", 1)
 	if err != nil {
 		if err == sql.ErrNoRows {
 			return

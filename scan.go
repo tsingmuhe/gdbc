@@ -2,6 +2,7 @@ package gdbc
 
 import (
 	"database/sql"
+	"errors"
 	"reflect"
 	"strings"
 	"sync"
@@ -9,10 +10,21 @@ import (
 )
 
 func scanRow(r *Row, dest any) error {
-	dv := reflect.ValueOf(dest)
-	elem := dv.Elem()
+	dpv := reflect.ValueOf(dest)
+	if dpv.Kind() != reflect.Pointer {
+		return errors.New("destination not a pointer")
+	}
+	if dpv.IsNil() {
+		return errors.New("destination pointer is nil")
+	}
 
-	info := lookupScanInfo(elem.Type())
+	dv := reflect.Indirect(dpv)
+	if dv.Kind() == reflect.Pointer {
+		dv.Set(reflect.New(dv.Type().Elem()))
+		return scanRow(r, dv.Interface())
+	}
+
+	info := lookupScanInfo(dv.Type())
 	if len(info.fields) == 0 {
 		return r.Scan(dest)
 	}
@@ -30,7 +42,7 @@ func scanRow(r *Row, dest any) error {
 			continue
 		}
 
-		dests[i] = elem.FieldByIndex(index).Addr().Interface()
+		dests[i] = dv.FieldByIndex(index).Addr().Interface()
 	}
 
 	return r.Scan(dests...)
