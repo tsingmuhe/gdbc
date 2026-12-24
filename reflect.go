@@ -10,12 +10,17 @@ import (
 
 var scannerInterface = reflect.TypeFor[sql.Scanner]()
 var timeType = reflect.TypeFor[time.Time]()
+var rawBytesType = reflect.TypeFor[sql.RawBytes]()
 
-func isScannable(t reflect.Type) bool {
-	for t.Kind() == reflect.Pointer {
-		t = t.Elem()
+func isRawBytesType(t reflect.Type) bool {
+	if t == rawBytesType {
+		return true
 	}
 
+	return false
+}
+
+func isScannable(t reflect.Type) bool {
 	if t.Kind() != reflect.Struct {
 		return true
 	}
@@ -27,13 +32,18 @@ func isScannable(t reflect.Type) bool {
 	return false
 }
 
-var structFieldCache sync.Map
-
-func structFields(t reflect.Type) map[string][]int {
+func indirectType(t reflect.Type) reflect.Type {
 	for t.Kind() == reflect.Pointer {
 		t = t.Elem()
 	}
 
+	reflect.Indirect(reflect.New(t))
+	return t
+}
+
+var structFieldCache sync.Map
+
+func structFields(t reflect.Type) map[string][]int {
 	if t.Kind() != reflect.Struct {
 		return nil
 	}

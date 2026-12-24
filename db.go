@@ -75,7 +75,15 @@ func (r *Row) Scan(dest any) error {
 
 	defer r.rows.Close()
 
-	if _, ok := dest.(*sql.RawBytes); ok {
+	v := reflect.ValueOf(dest)
+	if v.Kind() != reflect.Pointer {
+		return errors.New("destination not a pointer")
+	}
+
+	vt := v.Type()
+	dt := indirectType(vt)
+
+	if isRawBytesType(dt) {
 		return errors.New("sql: RawBytes isn't allowed on Row.Scan")
 	}
 
@@ -86,10 +94,7 @@ func (r *Row) Scan(dest any) error {
 		return sql.ErrNoRows
 	}
 
-	v := reflect.ValueOf(dest)
-	vt := v.Type()
-
-	if isScannable(vt) {
+	if isScannable(dt) {
 		if err := r.rows.Scan(dest); err != nil {
 			return err
 		}
@@ -102,7 +107,7 @@ func (r *Row) Scan(dest any) error {
 		return err
 	}
 
-	dests := makeDests(columns, structFields(vt), v)
+	dests := makeDests(columns, structFields(dt), v)
 	if err := r.rows.Scan(dests...); err != nil {
 		return err
 	}
