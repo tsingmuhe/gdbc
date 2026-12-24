@@ -29,7 +29,7 @@ func scanRow(r *Row, dest any) error {
 		return r.Scan(dest)
 	}
 
-	columns, err := r.rows.Columns()
+	columns, err := r.Columns()
 	if err != nil {
 		return err
 	}
@@ -103,9 +103,14 @@ func makeScanInfo(t reflect.Type) *scanInfo {
 			continue
 		}
 
+		column := tag
+		if column == "" {
+			column = strings.ToLower(f.Name)
+		}
+
 		fields = append(fields, dbField{
 			Name:   f.Name,
-			Column: tag,
+			Column: column,
 			Type:   f.Type,
 			Tag:    f.Tag,
 			Index:  f.Index,

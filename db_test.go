@@ -14,9 +14,9 @@ func TestRow_Scan(t *testing.T) {
 	db := New(pool)
 
 	type User struct {
-		Id       int64   `db:"id"`
-		Username string  `db:"username"`
-		Password *string `db:"password"`
+		Id       int64
+		Username string
+		Password *string
 	}
 
 	password, err := db.QueryRow[**User](context.Background(), "select id,username,password from im.users where id = $1", 1)
