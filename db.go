@@ -4,7 +4,6 @@ import (
 	"context"
 	"database/sql"
 	"errors"
-	"reflect"
 )
 
 type DB struct {
@@ -68,48 +67,14 @@ type Row struct {
 	rows *sql.Rows
 }
 
-func (r *Row) Scan(dest any) error {
+func (r *Row) Scan(dest ...any) error {
 	if r.err != nil {
 		return r.err
 	}
 
 	defer r.rows.Close()
-
-	v := reflect.ValueOf(dest)
-	if v.Kind() != reflect.Pointer || v.IsNil() {
-		return errors.New("destination not a non-nil pointer reference")
-	}
-
-	vt := v.Type()
-	dt := indirectType(vt)
-
-	if isRawBytesType(dt) {
-		return errors.New("sql: RawBytes isn't allowed on Scan")
-	}
-
-	if isScannable(dt) {
-		if !r.rows.Next() {
-			if err := r.rows.Err(); err != nil {
-				return err
-			}
-			return sql.ErrNoRows
-		}
-
-		if err := r.rows.Scan(dest); err != nil {
-			return err
-		}
-
-		return r.rows.Close()
-	}
-
-	columns, err := r.rows.Columns()
-	if err != nil {
-		return err
-	}
-
-	dests, err := makeDests(columns, structFields(dt), v)
-	if err != nil {
-		return err
+	if scanArgsContainRawBytes(dest) {
+		return errors.New("sql: RawBytes isn't allowed on Row.Scan")
 	}
 
 	if !r.rows.Next() {
@@ -119,7 +84,7 @@ func (r *Row) Scan(dest any) error {
 		return sql.ErrNoRows
 	}
 
-	err = r.rows.Scan(dests...)
+	err := r.rows.Scan(dest...)
 	if err != nil {
 		return err
 	}
@@ -127,34 +92,29 @@ func (r *Row) Scan(dest any) error {
 	return r.rows.Close()
 }
 
-func makeDests(columns []string, fields map[string][]int, value reflect.Value) ([]any, error) {
-	dests := make([]any, len(columns))
+func (r *Row) Err() error {
+	return r.err
+}
 
-	v := value
-	for v.Kind() == reflect.Pointer {
-		if v.IsNil() {
-			v.Set(reflect.New(v.Type().Elem()))
-		}
-		v = v.Elem()
+func (r *Row) Columns() ([]string, error) {
+	if r.err != nil {
+		return nil, r.err
 	}
+	return r.rows.Columns()
+}
 
-	for i, column := range columns {
-		index := fields[column]
-		if index == nil {
-			dests[i] = new(any)
-			continue
-		}
-
-		f := fieldByIndex(v, index)
-
-		ft := f.Type()
-		dft := indirectType(ft)
-		if isRawBytesType(dft) {
-			return nil, errors.New("sql: RawBytes isn't allowed on Scan")
-		}
-
-		dests[i] = f.Addr().Interface()
+func (r *Row) ColumnTypes() ([]*sql.ColumnType, error) {
+	if r.err != nil {
+		return nil, r.err
 	}
+	return r.rows.ColumnTypes()
+}
 
-	return dests, nil
+func scanArgsContainRawBytes(args []any) bool {
+	for _, a := range args {
+		if _, ok := a.(*sql.RawBytes); ok {
+			return true
+		}
+	}
+	return false
 }
