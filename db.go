@@ -76,15 +76,15 @@ func (r *Row) Scan(dest any) error {
 	defer r.rows.Close()
 
 	v := reflect.ValueOf(dest)
-	if v.Kind() != reflect.Pointer {
-		return errors.New("destination not a pointer")
+	if v.Kind() != reflect.Pointer || v.IsNil() {
+		return errors.New("destination not a non-nil pointer reference")
 	}
 
 	vt := v.Type()
 	dt := indirectType(vt)
 
 	if isRawBytesType(dt) {
-		return errors.New("sql: RawBytes isn't allowed on Row.Scan")
+		return errors.New("sql: RawBytes isn't allowed on Scan")
 	}
 
 	if isScannable(dt) {
