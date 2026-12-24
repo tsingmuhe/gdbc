@@ -1,12 +1,8 @@
 package gdbc
 
 import (
-	"database/sql"
 	"errors"
 	"reflect"
-	"strings"
-	"sync"
-	"time"
 )
 
 func scanRow(r *Row, dest any) error {
@@ -19,13 +15,9 @@ func scanRow(r *Row, dest any) error {
 	}
 
 	dv := reflect.Indirect(dpv)
-	if dv.Kind() == reflect.Pointer {
-		dv.Set(reflect.New(dv.Type().Elem()))
-		return scanRow(r, dv.Interface())
-	}
 
-	info := lookupScanInfo(dv.Type())
-	if len(info.fields) == 0 {
+	ti := lookupTypeInfo(dv.Type())
+	if len(ti.fields) == 0 {
 		return r.Scan(dest)
 	}
 
@@ -34,88 +26,25 @@ func scanRow(r *Row, dest any) error {
 		return err
 	}
 
-	dests := make([]any, len(columns))
-	for i, column := range columns {
-		index := info.lookupIndex(column)
-		if index == nil {
-			dests[i] = new(any)
-			continue
-		}
+	indexes, err := ti.matchIndexes(columns)
+	if err != nil {
+		return err
+	}
 
-		dests[i] = dv.FieldByIndex(index).Addr().Interface()
+	av := addressableValue(dv)
+	dests := make([]any, len(columns))
+	for i, index := range indexes {
+		dests[i] = av.FieldByIndex(index).Addr().Interface()
 	}
 
 	return r.Scan(dests...)
 }
 
-type dbField struct {
-	Name   string
-	Column string
-	Type   reflect.Type
-	Tag    reflect.StructTag
-	Index  []int
-}
-
-type scanInfo struct {
-	fields []dbField
-}
-
-func (s *scanInfo) lookupIndex(column string) []int {
-	for _, field := range s.fields {
-		if field.Column == column {
-			return field.Index
-		}
+func addressableValue(v reflect.Value) reflect.Value {
+	for v.Kind() == reflect.Pointer {
+		v.Set(reflect.New(v.Type().Elem()))
+		v = v.Elem()
 	}
 
-	return nil
-}
-
-var lookupScanInfoCache sync.Map // map[reflect.Type]*scanInfo
-
-func lookupScanInfo(t reflect.Type) *scanInfo {
-	if v, ok := lookupScanInfoCache.Load(t); ok {
-		return v.(*scanInfo)
-	}
-
-	info := makeScanInfo(t)
-
-	v, _ := lookupScanInfoCache.LoadOrStore(t, info)
-	return v.(*scanInfo)
-}
-
-var scannerInterface = reflect.TypeFor[sql.Scanner]()
-var timeType = reflect.TypeFor[time.Time]()
-
-func makeScanInfo(t reflect.Type) *scanInfo {
-	if t.Kind() != reflect.Struct || t == timeType || reflect.PointerTo(t).Implements(scannerInterface) {
-		return &scanInfo{}
-	}
-
-	fields := make([]dbField, 0, t.NumField())
-
-	for f := range t.Fields() {
-		if !f.IsExported() || f.Anonymous {
-			continue
-		}
-
-		tag, _, _ := strings.Cut(f.Tag.Get("db"), ",")
-		if tag == "-" {
-			continue
-		}
-
-		column := tag
-		if column == "" {
-			column = strings.ToLower(f.Name)
-		}
-
-		fields = append(fields, dbField{
-			Name:   f.Name,
-			Column: column,
-			Type:   f.Type,
-			Tag:    f.Tag,
-			Index:  f.Index,
-		})
-	}
-
-	return &scanInfo{fields: fields}
+	return v
 }

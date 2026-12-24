@@ -3,6 +3,7 @@ package gdbc
 import (
 	"context"
 	"database/sql"
+	"encoding/json"
 	"fmt"
 	"testing"
 
@@ -28,4 +29,6 @@ func TestRow_Scan(t *testing.T) {
 	} else {
 		fmt.Println(password)
 	}
+
+	json.Unmarshal()
 }
