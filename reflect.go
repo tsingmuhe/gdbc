@@ -37,7 +37,6 @@ func indirectType(t reflect.Type) reflect.Type {
 		t = t.Elem()
 	}
 
-	reflect.Indirect(reflect.New(t))
 	return t
 }
 
