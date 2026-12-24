@@ -102,7 +102,12 @@ func (r *Row) Scan(dest any) error {
 		return r.rows.Close()
 	}
 
-	fields, err := structFields(dt)
+	columns, err := r.rows.Columns()
+	if err != nil {
+		return err
+	}
+
+	dests, err := makeDests(columns, structFields(dt), v)
 	if err != nil {
 		return err
 	}
@@ -114,12 +119,6 @@ func (r *Row) Scan(dest any) error {
 		return sql.ErrNoRows
 	}
 
-	columns, err := r.rows.Columns()
-	if err != nil {
-		return err
-	}
-
-	dests := makeDests(columns, fields, v)
 	err = r.rows.Scan(dests...)
 	if err != nil {
 		return err
@@ -128,7 +127,7 @@ func (r *Row) Scan(dest any) error {
 	return r.rows.Close()
 }
 
-func makeDests(columns []string, fields map[string][]int, value reflect.Value) []any {
+func makeDests(columns []string, fields map[string][]int, value reflect.Value) ([]any, error) {
 	dests := make([]any, len(columns))
 
 	v := value
@@ -146,8 +145,16 @@ func makeDests(columns []string, fields map[string][]int, value reflect.Value) [
 			continue
 		}
 
-		dests[i] = fieldByIndex(v, index).Addr().Interface()
+		f := fieldByIndex(v, index)
+
+		ft := f.Type()
+		dft := indirectType(ft)
+		if isRawBytesType(dft) {
+			return nil, errors.New("sql: RawBytes isn't allowed on Scan")
+		}
+
+		dests[i] = f.Addr().Interface()
 	}
 
-	return dests
+	return dests, nil
 }
