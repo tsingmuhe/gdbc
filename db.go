@@ -11,6 +11,12 @@ type DB struct {
 	sqlDB *sql.DB
 }
 
+func New(sqlDB *sql.DB) *DB {
+	db := new(DB)
+	db.sqlDB = sqlDB
+	return db
+}
+
 func (db *DB) Ping(ctx context.Context) error {
 	return db.sqlDB.PingContext(ctx)
 }
@@ -126,10 +132,4 @@ func makeDests(columns []string, fields map[string][]int, value reflect.Value) [
 	}
 
 	return dests
-}
-
-func New(sqlDB *sql.DB) *DB {
-	db := new(DB)
-	db.sqlDB = sqlDB
-	return db
 }
