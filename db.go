@@ -39,19 +39,22 @@ func (db *DB) Query[T any](ctx context.Context, query string, args ...any) ([]T,
 func (db *DB) QueryRow[T any](ctx context.Context, query string, args ...any) (T, error) {
 	var value T
 
-	rows, err := db.sqlDB.QueryContext(ctx, query, args...)
-	if err != nil {
+	r := db.queryRow(ctx, query, args...)
+	if err := r.Err(); err != nil {
 		return value, err
 	}
 
-	row := &Row{rows: rows}
-	err = row.Scan(&value)
-	if err != nil {
+	if err := scanRow(r, &value); err != nil {
 		var zero T
 		return zero, err
 	}
 
 	return value, nil
+}
+
+func (db *DB) queryRow(ctx context.Context, query string, args ...any) *Row {
+	rows, err := db.sqlDB.QueryContext(ctx, query, args...)
+	return &Row{rows: rows, err: err}
 }
 
 func (db *DB) Begin(ctx context.Context) (*sql.Tx, error) {
