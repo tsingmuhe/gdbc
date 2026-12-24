@@ -87,14 +87,14 @@ func (r *Row) Scan(dest any) error {
 		return errors.New("sql: RawBytes isn't allowed on Row.Scan")
 	}
 
-	if !r.rows.Next() {
-		if err := r.rows.Err(); err != nil {
-			return err
-		}
-		return sql.ErrNoRows
-	}
-
 	if isScannable(dt) {
+		if !r.rows.Next() {
+			if err := r.rows.Err(); err != nil {
+				return err
+			}
+			return sql.ErrNoRows
+		}
+
 		if err := r.rows.Scan(dest); err != nil {
 			return err
 		}
@@ -102,12 +102,19 @@ func (r *Row) Scan(dest any) error {
 		return r.rows.Close()
 	}
 
-	columns, err := r.rows.Columns()
+	fields, err := structFields(dt)
 	if err != nil {
 		return err
 	}
 
-	fields, err := structFields(dt)
+	if !r.rows.Next() {
+		if err := r.rows.Err(); err != nil {
+			return err
+		}
+		return sql.ErrNoRows
+	}
+
+	columns, err := r.rows.Columns()
 	if err != nil {
 		return err
 	}
