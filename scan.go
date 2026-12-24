@@ -24,26 +24,34 @@ func scanRow(r *Row, dest any) error {
 
 	dests := make([]any, len(columns))
 	for i, column := range columns {
-		field := info.lookup(column)
-		if field == nil {
+		index := info.lookupIndex(column)
+		if index == nil {
 			dests[i] = new(any)
 			continue
 		}
 
-		dests[i] = elem.FieldByIndex(field.Index).Addr().Interface()
+		dests[i] = elem.FieldByIndex(index).Addr().Interface()
 	}
 
 	return r.Scan(dests...)
 }
 
-type scanInfo struct {
-	fields []reflect.StructField
+type dbField struct {
+	Name   string
+	Column string
+	Type   reflect.Type
+	Tag    reflect.StructTag
+	Index  []int
 }
 
-func (s *scanInfo) lookup(name string) *reflect.StructField {
+type scanInfo struct {
+	fields []dbField
+}
+
+func (s *scanInfo) lookupIndex(column string) []int {
 	for _, field := range s.fields {
-		if field.Name == name {
-			return &field
+		if field.Column == column {
+			return field.Index
 		}
 	}
 
@@ -71,7 +79,7 @@ func makeScanInfo(t reflect.Type) *scanInfo {
 		return &scanInfo{}
 	}
 
-	fields := make([]reflect.StructField, 0, t.NumField())
+	fields := make([]dbField, 0, t.NumField())
 
 	for f := range t.Fields() {
 		if !f.IsExported() || f.Anonymous {
@@ -83,7 +91,13 @@ func makeScanInfo(t reflect.Type) *scanInfo {
 			continue
 		}
 
-		fields = append(fields, f)
+		fields = append(fields, dbField{
+			Name:   f.Name,
+			Column: tag,
+			Type:   f.Type,
+			Tag:    f.Tag,
+			Index:  f.Index,
+		})
 	}
 
 	return &scanInfo{fields: fields}
