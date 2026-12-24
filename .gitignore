@@ -1,0 +1,10 @@
+#Ignore build output directories
+dist/
+build/
+
+# Editor/IDE
+.idea/
+.vscode/
+
+# Ignore OS-specific files
+.DS_Store
