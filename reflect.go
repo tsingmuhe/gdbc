@@ -2,6 +2,7 @@ package gdbc
 
 import (
 	"database/sql"
+	"errors"
 	"reflect"
 	"strings"
 	"sync"
@@ -42,22 +43,21 @@ func indirectType(t reflect.Type) reflect.Type {
 
 var structFieldCache sync.Map
 
-func structFields(t reflect.Type) map[string][]int {
-	if t.Kind() != reflect.Struct {
-		return nil
-	}
-
+func structFields(t reflect.Type) (map[string][]int, error) {
 	if cached, ok := structFieldCache.Load(t); ok {
-		return cached.(map[string][]int)
+		return cached.(map[string][]int), nil
 	}
 
-	v := buildStructFields(t)
+	v, err := buildStructFields(t)
+	if err != nil {
+		return nil, err
+	}
 	actual, _ := structFieldCache.LoadOrStore(t, v)
 
-	return actual.(map[string][]int)
+	return actual.(map[string][]int), nil
 }
 
-func buildStructFields(t reflect.Type) map[string][]int {
+func buildStructFields(t reflect.Type) (map[string][]int, error) {
 	fields := make(map[string][]int, t.NumField())
 
 	for i := 0; i < t.NumField(); i++ {
@@ -77,10 +77,15 @@ func buildStructFields(t reflect.Type) map[string][]int {
 			name = f.Name
 		}
 
+		dt := indirectType(f.Type)
+		if isRawBytesType(dt) {
+			return nil, errors.New("sql: RawBytes isn't allowed on Scan")
+		}
+
 		fields[name] = []int{i}
 	}
 
-	return fields
+	return fields, nil
 }
 
 func fieldByIndex(v reflect.Value, index []int) reflect.Value {
