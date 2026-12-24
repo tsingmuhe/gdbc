@@ -28,7 +28,7 @@ func (db *DB) Exec(ctx context.Context, query string, args ...any) (sql.Result, 
 }
 
 func (db *DB) Query[T any](ctx context.Context, query string, args ...any) ([]T, error) {
-	//todo
+	return nil, nil
 }
 
 func (db *DB) QueryRow[T any](ctx context.Context, query string, args ...any) (T, error) {
@@ -58,7 +58,6 @@ func (db *DB) Close() error {
 }
 
 type Row struct {
-	// One of these two will be non-nil:
 	err  error
 	rows *sql.Rows
 }
@@ -74,11 +73,6 @@ func (r *Row) Scan(dest any) error {
 		return errors.New("sql: RawBytes isn't allowed on Row.Scan")
 	}
 
-	columns, err := r.rows.Columns()
-	if err != nil {
-		return err
-	}
-
 	if !r.rows.Next() {
 		if err := r.rows.Err(); err != nil {
 			return err
@@ -86,8 +80,10 @@ func (r *Row) Scan(dest any) error {
 		return sql.ErrNoRows
 	}
 
-	fields, ok := columnFields(reflect.TypeOf(dest))
-	if !ok {
+	v := reflect.ValueOf(dest)
+	vt := v.Type()
+
+	if isScannable(vt) {
 		if err := r.rows.Scan(dest); err != nil {
 			return err
 		}
@@ -95,33 +91,12 @@ func (r *Row) Scan(dest any) error {
 		return r.rows.Close()
 	}
 
-	byFields := map[string][]int{}
-	for _, f := range fields {
-		byFields[f.Name] = f.Index
+	columns, err := r.rows.Columns()
+	if err != nil {
+		return err
 	}
 
-	byColumns := make([][]int, len(columns))
-	for i, column := range columns {
-		byColumns[i] = byFields[column]
-	}
-
-	value := reflect.ValueOf(dest)
-	for value.Kind() == reflect.Pointer {
-		if value.IsNil() {
-			value.Set(reflect.New(value.Type().Elem()))
-		}
-		value = value.Elem()
-	}
-
-	dests := make([]any, len(columns))
-	for i, index := range byColumns {
-		if index == nil {
-			dests[i] = new(any)
-			continue
-		}
-		dests[i] = pointer(field(value, index))
-	}
-
+	dests := makeDests(columns, structFields(vt), v)
 	if err := r.rows.Scan(dests...); err != nil {
 		return err
 	}
@@ -129,7 +104,32 @@ func (r *Row) Scan(dest any) error {
 	return r.rows.Close()
 }
 
-func New() *DB {
+func makeDests(columns []string, fields map[string][]int, value reflect.Value) []any {
+	dests := make([]any, len(columns))
+
+	v := value
+	for v.Kind() == reflect.Pointer {
+		if v.IsNil() {
+			v.Set(reflect.New(v.Type().Elem()))
+		}
+		v = v.Elem()
+	}
+
+	for i, column := range columns {
+		index := fields[column]
+		if index == nil {
+			dests[i] = new(any)
+			continue
+		}
+
+		dests[i] = fieldByIndex(v, index).Addr().Interface()
+	}
+
+	return dests
+}
+
+func New(sqlDB *sql.DB) *DB {
 	db := new(DB)
+	db.sqlDB = sqlDB
 	return db
 }

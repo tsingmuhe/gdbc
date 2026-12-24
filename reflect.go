@@ -4,31 +4,53 @@ import (
 	"database/sql"
 	"reflect"
 	"strings"
+	"sync"
 	"time"
 )
 
-var scannerType = reflect.TypeFor[sql.Scanner]()
+var scannerInterface = reflect.TypeFor[sql.Scanner]()
 var timeType = reflect.TypeFor[time.Time]()
 
-type columnField struct {
-	Name  string
-	Index []int
-}
-
-func columnFields(t reflect.Type) ([]columnField, bool) {
-	if t == nil {
-		return nil, false
-	}
-
+func isScannable(t reflect.Type) bool {
 	for t.Kind() == reflect.Pointer {
 		t = t.Elem()
 	}
 
-	if t.Kind() != reflect.Struct || t == timeType || reflect.PointerTo(t).Implements(scannerType) {
-		return nil, false
+	if t.Kind() != reflect.Struct {
+		return true
 	}
 
-	fields := make([]columnField, 0, t.NumField())
+	if t == timeType || reflect.PointerTo(t).Implements(scannerInterface) {
+		return true
+	}
+
+	return false
+}
+
+var structFieldCache sync.Map
+
+func structFields(t reflect.Type) map[string][]int {
+	for t.Kind() == reflect.Pointer {
+		t = t.Elem()
+	}
+
+	if t.Kind() != reflect.Struct {
+		return nil
+	}
+
+	if cached, ok := structFieldCache.Load(t); ok {
+		return cached.(map[string][]int)
+	}
+
+	v := buildStructFields(t)
+	actual, _ := structFieldCache.LoadOrStore(t, v)
+
+	return actual.(map[string][]int)
+}
+
+func buildStructFields(t reflect.Type) map[string][]int {
+	fields := make(map[string][]int, t.NumField())
+
 	for i := 0; i < t.NumField(); i++ {
 		f := t.Field(i)
 
@@ -46,13 +68,13 @@ func columnFields(t reflect.Type) ([]columnField, bool) {
 			name = f.Name
 		}
 
-		fields = append(fields, columnField{Name: name, Index: []int{i}})
+		fields[name] = []int{i}
 	}
 
-	return fields, true
+	return fields
 }
 
-func field(v reflect.Value, index []int) reflect.Value {
+func fieldByIndex(v reflect.Value, index []int) reflect.Value {
 	for i, x := range index {
 		if i > 0 && v.Kind() == reflect.Pointer {
 			if v.IsNil() {
@@ -64,8 +86,4 @@ func field(v reflect.Value, index []int) reflect.Value {
 	}
 
 	return v
-}
-
-func pointer(v reflect.Value) any {
-	return v.Addr().Interface()
 }
