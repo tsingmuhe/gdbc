@@ -10,23 +10,16 @@ import (
 )
 
 type fieldInfo struct {
-	Column string
-	Index  []int
+	fields map[string][]int
 }
 
-type typeInfo struct {
-	fields []fieldInfo
-}
-
-func (t *typeInfo) matchIndexes(columns []string) ([][]int, error) {
+func (f *fieldInfo) matchIndexes(columns []string) ([][]int, error) {
 	indexes := make([][]int, len(columns))
 
 	for i, column := range columns {
-		for _, field := range t.fields {
-			if field.Column == column {
-				indexes[i] = field.Index
-				continue
-			}
+		if index, ok := f.fields[column]; ok {
+			indexes[i] = index
+			continue
 		}
 
 		return nil, fmt.Errorf("sql: expected %d destination arguments in Scan, column %s not found", len(columns), column)
@@ -35,33 +28,32 @@ func (t *typeInfo) matchIndexes(columns []string) ([][]int, error) {
 	return indexes, nil
 }
 
-var lookupTypeInfoCache sync.Map // map[reflect.Type]*typeInfo
+var lookupFieldInfoCache sync.Map // map[reflect.Type]*fieldInfo
 
-func lookupTypeInfo(t reflect.Type) *typeInfo {
+func lookupFieldInfo(t reflect.Type) *fieldInfo {
 	for t.Kind() == reflect.Pointer {
 		t = t.Elem()
 	}
 
-	if v, ok := lookupTypeInfoCache.Load(t); ok {
-		return v.(*typeInfo)
+	if v, ok := lookupFieldInfoCache.Load(t); ok {
+		return v.(*fieldInfo)
 	}
 
-	info := makeTypeInfo(t)
+	info := makeFieldInfo(t)
 
-	v, _ := lookupTypeInfoCache.LoadOrStore(t, info)
-	return v.(*typeInfo)
+	v, _ := lookupFieldInfoCache.LoadOrStore(t, info)
+	return v.(*fieldInfo)
 }
 
 var scannerInterface = reflect.TypeFor[sql.Scanner]()
 var timeType = reflect.TypeFor[time.Time]()
 
-func makeTypeInfo(t reflect.Type) *typeInfo {
+func makeFieldInfo(t reflect.Type) *fieldInfo {
 	if t.Kind() != reflect.Struct || t == timeType || reflect.PointerTo(t).Implements(scannerInterface) {
-		return &typeInfo{}
+		return &fieldInfo{}
 	}
 
-	fields := make([]fieldInfo, 0, t.NumField())
-
+	fields := make(map[string][]int, t.NumField())
 	for f := range t.Fields() {
 		if !f.IsExported() || f.Anonymous {
 			continue
@@ -77,11 +69,8 @@ func makeTypeInfo(t reflect.Type) *typeInfo {
 			column = strings.ToLower(f.Name)
 		}
 
-		fields = append(fields, fieldInfo{
-			Column: column,
-			Index:  f.Index,
-		})
+		fields[column] = f.Index
 	}
 
-	return &typeInfo{fields: fields}
+	return &fieldInfo{fields: fields}
 }

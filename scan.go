@@ -16,8 +16,8 @@ func scanRow(r *Row, dest any) error {
 
 	dv := reflect.Indirect(dpv)
 
-	ti := lookupTypeInfo(dv.Type())
-	if len(ti.fields) == 0 {
+	fi := lookupFieldInfo(dv.Type())
+	if len(fi.fields) == 0 {
 		return r.Scan(dest)
 	}
 
@@ -26,7 +26,7 @@ func scanRow(r *Row, dest any) error {
 		return err
 	}
 
-	indexes, err := ti.matchIndexes(columns)
+	indexes, err := fi.matchIndexes(columns)
 	if err != nil {
 		return err
 	}
