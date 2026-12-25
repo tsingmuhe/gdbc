@@ -4,6 +4,9 @@ import (
 	"context"
 	"database/sql"
 	"errors"
+	"reflect"
+	"time"
+	"uuid"
 )
 
 type DB struct {
@@ -44,7 +47,7 @@ func (db *DB) QueryRow[T any](ctx context.Context, query string, args ...any) (T
 		return value, err
 	}
 
-	if err := scanRow(r, &value); err != nil {
+	if err := r.ScanInto(&value); err != nil {
 		var zero T
 		return zero, err
 	}
@@ -88,6 +91,205 @@ func (r *Row) Scan(dest ...any) error {
 	}
 
 	err := r.rows.Scan(dest...)
+	if err != nil {
+		return err
+	}
+
+	return r.rows.Close()
+}
+
+func (r *Row) ScanInto(dest any) error {
+	if r.err != nil {
+		return r.err
+	}
+
+	defer r.rows.Close()
+
+	// Common cases, without reflect.
+	switch dest.(type) {
+	case *bool:
+		if !r.rows.Next() {
+			if err := r.rows.Err(); err != nil {
+				return err
+			}
+			return sql.ErrNoRows
+		}
+
+		err := r.rows.Scan(dest)
+		if err != nil {
+			return err
+		}
+
+		return r.rows.Close()
+	case *int, *int8, *int16, *int32, *int64:
+		if !r.rows.Next() {
+			if err := r.rows.Err(); err != nil {
+				return err
+			}
+			return sql.ErrNoRows
+		}
+
+		err := r.rows.Scan(dest)
+		if err != nil {
+			return err
+		}
+
+		return r.rows.Close()
+	case *uint, *uint8, *uint16, *uint32, *uint64:
+		if !r.rows.Next() {
+			if err := r.rows.Err(); err != nil {
+				return err
+			}
+			return sql.ErrNoRows
+		}
+
+		err := r.rows.Scan(dest)
+		if err != nil {
+			return err
+		}
+
+		return r.rows.Close()
+	case *float32, *float64:
+		if !r.rows.Next() {
+			if err := r.rows.Err(); err != nil {
+				return err
+			}
+			return sql.ErrNoRows
+		}
+
+		err := r.rows.Scan(dest)
+		if err != nil {
+			return err
+		}
+
+		return r.rows.Close()
+	case *string, *[]byte:
+		if !r.rows.Next() {
+			if err := r.rows.Err(); err != nil {
+				return err
+			}
+			return sql.ErrNoRows
+		}
+
+		err := r.rows.Scan(dest)
+		if err != nil {
+			return err
+		}
+
+		return r.rows.Close()
+	case *uuid.UUID:
+		if !r.rows.Next() {
+			if err := r.rows.Err(); err != nil {
+				return err
+			}
+			return sql.ErrNoRows
+		}
+
+		err := r.rows.Scan(dest)
+		if err != nil {
+			return err
+		}
+
+		return r.rows.Close()
+	case *time.Time:
+		if !r.rows.Next() {
+			if err := r.rows.Err(); err != nil {
+				return err
+			}
+			return sql.ErrNoRows
+		}
+
+		err := r.rows.Scan(dest)
+		if err != nil {
+			return err
+		}
+
+		return r.rows.Close()
+	case *sql.RawBytes:
+		return errors.New("sql: RawBytes isn't allowed on Row.ScanInto")
+	case *any:
+		if !r.rows.Next() {
+			if err := r.rows.Err(); err != nil {
+				return err
+			}
+			return sql.ErrNoRows
+		}
+
+		err := r.rows.Scan(dest)
+		if err != nil {
+			return err
+		}
+
+		return r.rows.Close()
+	}
+
+	if _, ok := dest.(sql.Scanner); ok {
+		if !r.rows.Next() {
+			if err := r.rows.Err(); err != nil {
+				return err
+			}
+			return sql.ErrNoRows
+		}
+
+		err := r.rows.Scan(dest)
+		if err != nil {
+			return err
+		}
+
+		return r.rows.Close()
+	}
+
+	dpv := reflect.ValueOf(dest)
+	if dpv.Kind() != reflect.Pointer {
+		return errors.New("destination not a pointer")
+	}
+	if dpv.IsNil() {
+		return errors.New("destination pointer is nil")
+	}
+
+	dv := reflect.Indirect(dpv)
+
+	fi := lookupFieldInfo(dv.Type())
+	if len(fi.fields) == 0 {
+		if !r.rows.Next() {
+			if err := r.rows.Err(); err != nil {
+				return err
+			}
+			return sql.ErrNoRows
+		}
+
+		err := r.rows.Scan(dest)
+		if err != nil {
+			return err
+		}
+
+		return r.rows.Close()
+	}
+
+	columns, err := r.Columns()
+	if err != nil {
+		return err
+	}
+
+	indexes, err := fi.matchIndexes(columns)
+	if err != nil {
+		return err
+	}
+
+	if !r.rows.Next() {
+		if err := r.rows.Err(); err != nil {
+			return err
+		}
+		return sql.ErrNoRows
+	}
+
+	av := addressableValue(dv)
+	dests := make([]any, len(columns))
+	for i, index := range indexes {
+		dests[i] = av.FieldByIndex(index).Addr().Interface()
+	}
+
+	err = r.rows.Scan(dests...)
 	if err != nil {
 		return err
 	}
